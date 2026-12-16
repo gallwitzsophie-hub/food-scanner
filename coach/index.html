@@ -148,6 +148,8 @@ h2.sec{font-size:28px;margin-top:26px}
 .namebox{display:flex;gap:8px;margin-top:10px}
 .namebox input{flex:1}
 .daycard{padding:14px 16px}
+.kz{margin:10px 0 2px;font-size:15px}
+.kz b{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:30px;margin-left:4px}
 .daycard .dh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
 .daycard .dh b{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:24px}
 .daycard .dh small{color:var(--grau);font-size:13px}
@@ -226,7 +228,7 @@ select{min-height:48px;border:1.5px solid #d9c8f7;border-radius:14px;background:
     <h1 class="hl" id="dayTitle" style="margin:0">Heute</h1>
     <button class="x" id="nextDay" type="button" aria-label="Nächster Tag">›</button>
   </div>
-  <div class="card"><div class="bars" id="dayBars"></div></div>
+  <div class="card"><div id="dayDT" style="margin-bottom:14px"></div><div class="bars" id="dayBars"></div></div>
   <div class="list" id="dayList"></div>
 </section>
 
@@ -248,16 +250,14 @@ select{min-height:48px;border:1.5px solid #d9c8f7;border-radius:14px;background:
     <label>Ballaststoffe am Tag<input type="number" inputmode="decimal" name="df"></label>
   </form>
   <h2 class="sec">Dein Tagesbedarf</h2>
-  <p class="hint">Optional. Daraus rechne ich deinen ungefähren Bedarf an einem Tag ohne Sport. Bleibt nur auf deinem Handy.</p>
+  <p class="hint">Optional. Daraus rechne ich deinen ungefähren Bedarf für Sitztage und bewegte Tage. Bleibt nur auf deinem Handy.</p>
   <form class="set" id="profForm">
     <label>Größe (cm)<input type="number" inputmode="decimal" name="h" placeholder="z. B. 169"></label>
     <label>Gewicht (kg)<input type="number" inputmode="decimal" name="w" placeholder="z. B. 65"></label>
     <label>Alter<input type="number" inputmode="numeric" name="age" placeholder="z. B. 49"></label>
-    <label>Dein Alltag<select name="act"><option value="1.2">meist sitzend</option><option value="1.375">leicht aktiv (viel zu Fuß)</option><option value="1.55">aktiv (Job auf den Beinen)</option></select></label>
   </form>
   <p class="hint">Dein Ziel</p>
   <div class="cbx" id="modes"></div>
-  <div class="set"><label style="grid-column:1/-1">Oder eigenes Tagesziel (kcal, ersetzt die Rechnung)<input type="number" inputmode="numeric" id="manualK" placeholder="z. B. 1700"></label></div>
   <div class="done" id="profOut"></div>
   <p class="hint">Was soll ich bei Vorschlägen weglassen?</p>
   <div class="cbx" id="diet"></div>
@@ -285,19 +285,28 @@ const BS=window.BAUSTEINE||[], TAUSCH=window.TAUSCH||[];
 const DIET=[['vegetarisch','Fleisch & Fisch',['fl','fi']],['vegan','Alles Tierische',['fl','fi','mi','ei','sm']],['ohneFisch','Fisch',['fi']],['laktose','Laktose',['mi']],['gluten','Gluten',['gl']],['ei','Eier',['ei']]];
 const MT=[['f','Frühstück','s'],['m','Mittag','h'],['a','Abend','h'],['s','Snack','b']];
 
-let S={own:{},cache:{},favs:[],recent:[],days:{},meals:[],meal:{items:[],mt:null},goals:{mp:30,mf:10,mk:500,dp:95,df:30},diet:[],profile:{h:null,w:null,age:null,act:1.2,mode:'keep',manual:null}};
+let S={own:{},cache:{},favs:[],recent:[],days:{},meals:[],meal:{items:[],mt:null},goals:{mp:30,mf:10,mk:500,dp:95,df:30},diet:[],profile:{h:null,w:null,age:null,mode:'keep'},dayType:{}};
 try{
   const raw=localStorage.getItem(KEY);
   if(raw)S=Object.assign(S,JSON.parse(raw));
   else{const o=localStorage.getItem(OLD);if(o){const d=JSON.parse(o);['own','cache','favs','recent','days'].forEach(k=>{if(d[k])S[k]=d[k]})}}
 }catch(e){}
 const MODES=[['keep','Gewicht halten',0],['light','Leichtes Defizit (−10 %)',0.10],['more','Etwas mehr Defizit (−15 %)',0.15]];
-function energy(){
+const DT={sit:['Sitztag',1.2],move:['Bewegter Tag',1.375]};
+const dayType=k=>(S.dayType||{})[k||today()]||'sit';
+const r10=v=>v==null?null:Math.round(v/10)*10;
+function energy(type){
   const pr=S.profile||{};let bmr=null,tdee=null,target=null;
-  if(pr.h&&pr.w&&pr.age){bmr=10*pr.w+6.25*pr.h-5*pr.age-161;tdee=bmr*(+pr.act||1.2);const m=MODES.find(x=>x[0]===pr.mode)||MODES[0];target=Math.max(bmr,tdee*(1-m[2]))}
-  if(pr.manual)target=pr.manual;
-  return{bmr,tdee,target:target?Math.round(target/10)*10:null};
+  if(pr.h&&pr.w&&pr.age){bmr=10*pr.w+6.25*pr.h-5*pr.age-161;tdee=bmr*DT[type||dayType()][1];const m=MODES.find(x=>x[0]===pr.mode)||MODES[0];target=Math.max(bmr,tdee*(1-m[2]))}
+  return{bmr:r10(bmr),tdee:r10(tdee),target:r10(target),deficit:pr.mode&&pr.mode!=='keep'};
 }
+function dtHTML(k){
+  const t=dayType(k),e=energy(t);
+  return `<div class="cbx" style="margin-top:0">${Object.entries(DT).map(([id,[l]])=>`<button type="button" class="chip${t===id?' on':''}" data-dt="${id}" data-dk="${k}">${l}</button>`).join('')}</div>
+  <div class="hint" style="margin-top:6px">Bewegt heißt: ab ca. 7.000 Schritten oder eine Krafteinheit.</div>
+  ${e.target?`<div class="kz"><span>Dein Ziel ${k===today()?'heute':'an diesem Tag'}:</span> <b>${fmt(e.target,0)} kcal</b></div>${e.deficit?`<div class="hint" style="margin-top:0">Zum Halten wären es ca. ${fmt(e.tdee,0)} kcal.</div>`:''}`:''}`;
+}
+function bindDT(after){$$('[data-dt]').forEach(c=>c.addEventListener('click',()=>{S.dayType=S.dayType||{};S.dayType[c.dataset.dk]=c.dataset.dt;save();after()}))}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const G=()=>S.goals;
 
@@ -515,8 +524,10 @@ function renderStrip(mt){
   const cell=(l,v,goal,u,max)=>{const pct=goal?Math.min(100,v/goal*100):0;const over=max&&goal&&v>goal;return `<div><span class="lab">${l}</span><b>${fmt(v,0)}${goal?' / '+fmt(goal,0):''} ${u}</b>${goal?`<div class="goal${over?' over':''}"><i style="width:${pct}%"></i></div>`:''}</div>`};
   const left=e.target?e.target-all.kcal:null;
   $('#dayStrip').innerHTML=`<div class="dh"><b>Dein Tag</b><small>${S.meal.items.length?'heute + diese Mahlzeit':'heute bisher'}</small></div>
-   <div class="mini3">${cell('Protein',all.protein,g.dp,'g')}${cell('Ballaststoffe',all.fiber,g.df,'g')}${cell('Kalorien',all.kcal,e.target,'kcal',true)}</div>
+   ${dtHTML(today())}
+   <div class="mini3" style="margin-top:12px">${cell('Protein',all.protein,g.dp,'g')}${cell('Ballaststoffe',all.fiber,g.df,'g')}${cell('Kalorien',all.kcal,e.target,'kcal',true)}</div>
    <div style="font-size:13.5px;color:var(--grau);margin-top:8px">${e.target?(left>=0?'Noch ca. '+fmt(left,0)+' kcal bis zu deinem Tagesziel.':'Ca. '+fmt(-left,0)+' kcal über deinem Tagesziel.'):'Tipp: In der Bibliothek kannst du deinen Tagesbedarf eintragen.'}</div>`;
+  bindDT(renderMeal);
 }
 function renderMeal(){
   const m=S.meal;if(!m.mt)m.mt=autoMT();const g=G();
@@ -580,7 +591,8 @@ function renderDay(){
   $('#dayTitle').textContent=dayKey===t?'Heute':dayKey===shift(t,-1)?'Gestern':new Date(dayKey+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'});
   $('#nextDay').style.visibility=dayKey<t?'visible':'hidden';
   const s=tot(items.map(i=>({g:i.g,n:i.n})));
-  $('#dayBars').innerHTML=barHTML('Protein',s.protein,g.dp,'g')+barHTML('Ballaststoffe',s.fiber,g.df,'g')+(energy().target?barHTML('Kalorien',s.kcal,energy().target,'kcal','max').replace('kcal Spielraum','kcal bis zu deinem Tagesziel').replace('über deiner Orientierung','über deinem Tagesziel'):`<div class="bar"><div class="lab"><span>Kalorien</span><b>${fmt(s.kcal,0)} kcal</b></div><div class="st">Trag in der Bibliothek deinen Tagesbedarf ein, dann siehst du hier dein Kalorienfenster.</div></div>`);
+  $('#dayBars').innerHTML=barHTML('Protein',s.protein,g.dp,'g')+barHTML('Ballaststoffe',s.fiber,g.df,'g')+(energy(dayType(dayKey)).target?barHTML('Kalorien',s.kcal,energy(dayType(dayKey)).target,'kcal','max').replace('kcal Spielraum','kcal bis zu deinem Tagesziel').replace('über deiner Orientierung','über deinem Tagesziel'):`<div class="bar"><div class="lab"><span>Kalorien</span><b>${fmt(s.kcal,0)} kcal</b></div><div class="st">Trag in der Bibliothek deinen Tagesbedarf ein, dann siehst du hier dein Kalorienfenster.</div></div>`);
+  $('#dayDT').innerHTML=dtHTML(dayKey);bindDT(renderDay);
   $('#dayList').innerHTML=items.length?items.map((i,ix)=>`<div class="row" style="cursor:default"><div class="t"><b>${esc(i.name)}</b><small>${fmt(i.g,0)} ${esc(i.unit||'g')} · ${fmt((i.n.kcal||0)*i.g/100,0)} kcal · ${fmt((i.n.fiber||0)*i.g/100)} g B</small></div><span class="p">${fmt((i.n.protein||0)*i.g/100)} g P</span><button class="x" data-ix="${ix}" type="button" aria-label="Entfernen">×</button></div>`).join('')
     :'<div class="empty">Noch nichts eingetragen. Bau eine Mahlzeit und tippe auf „Zur Tagesliste“.</div>';
   $$('#dayList .x').forEach(b=>b.addEventListener('click',()=>{const it=items.splice(+b.dataset.ix,1)[0];save();renderDay();toast(it.name+' entfernt')}));
@@ -602,8 +614,7 @@ function renderLib(){
   $$('#favList .row,#recList .row').forEach(r=>{const open=()=>{show('scan');renderProduct(getP(r.dataset.code))};
     r.addEventListener('click',e=>{if(e.target.closest('[data-unfav]'))return;open()});r.addEventListener('keydown',e=>{if(e.key==='Enter')open()})});
   $$('[data-unfav]').forEach(b=>b.addEventListener('click',()=>{S.favs=S.favs.filter(c=>c!==b.dataset.unfav);save();renderLib()}));
-  const pf=$('#profForm'),pr=S.profile;['h','w','age'].forEach(k=>pf.elements[k].value=pr[k]??'');pf.elements.act.value=String(pr.act||1.2);
-  $('#manualK').value=pr.manual??'';
+  const pf=$('#profForm'),pr=S.profile;['h','w','age'].forEach(k=>pf.elements[k].value=pr[k]??'');
   $('#modes').innerHTML=MODES.map(m=>`<button type="button" class="chip${pr.mode===m[0]?' on':''}" data-mode="${m[0]}">${m[1]}</button>`).join('');
   $$('#modes .chip').forEach(c=>c.addEventListener('click',()=>{pr.mode=c.dataset.mode;save();renderLib()}));
   profOut();
@@ -612,18 +623,16 @@ function renderLib(){
   $$('#diet .chip').forEach(c=>c.addEventListener('click',()=>{const d=c.dataset.d;S.diet=S.diet.includes(d)?S.diet.filter(x=>x!==d):[...S.diet,d];save();c.classList.toggle('on')}));
 }
 function profOut(){
-  const e=energy(),pr=S.profile;
+  const a=energy('sit'),b=energy('move'),pr=S.profile;
   let h='';
-  if(e.bmr)h+=`Grundumsatz ca. <b>${fmt(Math.round(e.bmr/10)*10,0)} kcal</b> · Bedarf an einem Tag ohne Sport ca. <b>${fmt(Math.round(e.tdee/10)*10,0)} kcal</b>.<br>`;
-  if(e.target)h+=`Dein Tagesziel: <b>${fmt(e.target,0)} kcal</b>${pr.manual?' (selbst eingetragen)':''}.`;
-  if(e.bmr&&pr.manual&&pr.manual<e.bmr)h+='<br>Hinweis: Dein Ziel liegt unter deinem Grundumsatz. Das ist mehr als ein leichtes Defizit.';
-  if(e.bmr&&!pr.manual&&pr.mode!=='keep')h+='<br>Ich gehe nie unter deinen Grundumsatz. An Tagen mit Sport darfst du mehr essen.';
+  if(a.bmr){
+    h+=`<b>Sitztag:</b> Ziel ${fmt(a.target,0)} kcal${a.deficit?` (zum Halten ca. ${fmt(a.tdee,0)})`:''}<br><b>Bewegter Tag:</b> Ziel ${fmt(b.target,0)} kcal${b.deficit?` (zum Halten ca. ${fmt(b.tdee,0)})`:''}<br>`;
+    h+=`Grundumsatz ca. ${fmt(a.bmr,0)} kcal. Darunter gehe ich nie. Dein Protein-Ziel bleibt an beiden Tagen gleich.`;
+  }
   if(!h)h='Trag Größe, Gewicht und Alter ein, dann rechne ich.';
   $('#profOut').innerHTML=h+'<br><small style="color:var(--grau)">Schätzung nach der Mifflin-St-Jeor-Formel. Dein echter Bedarf kann um 10 % oder mehr abweichen.</small>';
 }
 $('#profForm').addEventListener('input',e=>{const k=e.target.name;const v=num(e.target.value);S.profile[k]=k==='act'?(v||1.2):(v&&v>0?v:null);save();profOut()});
-$('#profForm').addEventListener('change',e=>{if(e.target.name==='act'){S.profile.act=num(e.target.value)||1.2;save();profOut()}});
-$('#manualK').addEventListener('input',e=>{const v=num(e.target.value);S.profile.manual=v&&v>=800?v:null;save();profOut()});
 $('#goalForm').addEventListener('input',e=>{const v=num(e.target.value);if(v!=null&&v>0){S.goals[e.target.name]=v;save()}});
 }
 </script>
